@@ -451,16 +451,21 @@ bool InitD3D11Resources(IDXGISwapChain* swapChain) {
     }
     g_device->GetImmediateContext(&g_context);
     if (!g_context) {
+        SafeRelease(g_device);
         return false;
     }
 
     ID3DBlob* vsBlob = nullptr;
     ID3DBlob* psBlob = nullptr;
     if (FAILED(D3DCompile(kOverlayVS, std::strlen(kOverlayVS), nullptr, nullptr, nullptr, "main", "vs_4_0", 0, 0, &vsBlob, nullptr))) {
+        SafeRelease(g_context);
+        SafeRelease(g_device);
         return false;
     }
     if (FAILED(D3DCompile(kOverlayPS, std::strlen(kOverlayPS), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &psBlob, nullptr))) {
         SafeRelease(vsBlob);
+        SafeRelease(g_context);
+        SafeRelease(g_device);
         return false;
     }
 

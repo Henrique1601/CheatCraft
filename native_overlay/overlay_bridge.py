@@ -41,6 +41,7 @@ MEM_RESERVE = 0x2000
 MEM_RELEASE = 0x8000
 PAGE_READWRITE = 0x04
 INFINITE = 0xFFFFFFFF
+WAIT_OBJECT_0 = 0x00000000
 
 
 class CheatEntryIPC(ctypes.Structure):
@@ -177,7 +178,10 @@ class NativeOverlayBridge:
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
             ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)
         ]
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
         kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.GetExitCodeThread.restype = ctypes.c_bool
+        kernel32.GetExitCodeThread.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 
         dll_str = str(self.dll_path.resolve())
@@ -229,7 +233,19 @@ class NativeOverlayBridge:
                 self.last_error = f"CreateRemoteThread failed (WinError {err})."
                 return False
 
-            kernel32.WaitForSingleObject(h_thread, 5000)
+            wait_res = kernel32.WaitForSingleObject(h_thread, 5000)
+            if wait_res != WAIT_OBJECT_0:
+                err = ctypes.get_last_error()
+                self.fallback_active = True
+                self.last_error = f"WaitForSingleObject failed/timed out (status={wait_res}, WinError {err})."
+                return False
+
+            exit_code = ctypes.c_uint32(0)
+            if not kernel32.GetExitCodeThread(h_thread, ctypes.byref(exit_code)) or exit_code.value == 0:
+                self.fallback_active = True
+                self.last_error = "Remote LoadLibraryW returned NULL (DLL load failed or architecture mismatch)."
+                return False
+
             self.injected = True
             self.fallback_active = False
             self.target_pid = pid

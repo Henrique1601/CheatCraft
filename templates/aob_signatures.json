@@ -1,0 +1,421 @@
+{
+  "version": "1.0",
+  "description": "Structured AOB (Array of Bytes) signature library across major game engines and popular titles.",
+  "engines": {
+    "Unity/Mono": {
+      "description": "Unity Engine (Mono & IL2CPP backends)",
+      "default_modules": [
+        "GameAssembly.dll",
+        "UnityPlayer.dll",
+        "mono-2.0-bdwgc.dll"
+      ],
+      "signatures": [
+        {
+          "id": "unity_il2cpp_global_metadata",
+          "name": "IL2CPP Global Metadata Header",
+          "module": "GameAssembly.dll",
+          "pattern": "48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 48 85 C0",
+          "hook_size": 5,
+          "rip_relative": true,
+          "rip_offset": 18,
+          "instruction_length": 22,
+          "description": "Locates IL2CPP global metadata / domain initialization pointer."
+        },
+        {
+          "id": "unity_mono_get_root_domain",
+          "name": "Mono Root Domain Getter",
+          "module": "mono-2.0-bdwgc.dll",
+          "pattern": "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 75 ?? E8 ?? ?? ?? ??",
+          "hook_size": 5,
+          "rip_relative": true,
+          "rip_offset": 7,
+          "instruction_length": 11,
+          "description": "Finds mono_get_root_domain() pointer for Mono reflection."
+        },
+        {
+          "id": "unity_timescale_write",
+          "name": "Unity Time.timeScale Setter",
+          "module": "UnityPlayer.dll",
+          "pattern": "F3 0F 11 41 ?? 48 83 C4 20 5B C3",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Matches float write to TimeManager::SetTimeScale."
+        }
+      ]
+    },
+    "Unreal Engine 4/5": {
+      "description": "Unreal Engine 4 and Unreal Engine 5 (64-bit Windows)",
+      "default_modules": [
+        "UnrealEditor-Core.dll"
+      ],
+      "signatures": [
+        {
+          "id": "ue_gworld_x64",
+          "name": "GWorld (UWorldProxy) Pointer",
+          "module": "main",
+          "pattern": "48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 41 B0 01",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Standard UE4/UE5 RIP-relative load of global GWorld pointer."
+        },
+        {
+          "id": "ue_gnames_fnamepool",
+          "name": "FNamePool (GNames) Pointer",
+          "module": "main",
+          "pattern": "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? C6 05 ?? ?? ?? ?? 01",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "UE4.23+ / UE5 FNamePool global table address."
+        },
+        {
+          "id": "ue_gobjects_fuobjectarray",
+          "name": "GUObjectArray (GObjects) Pointer",
+          "module": "main",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 8B 0C C8 48 8D 04 D1",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates FUObjectArray::ObjObjects for UObject iteration."
+        },
+        {
+          "id": "ue_process_event",
+          "name": "UObject::ProcessEvent",
+          "module": "main",
+          "pattern": "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ??",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Prologue signature for UObject::ProcessEvent."
+        }
+      ]
+    },
+    "RE Engine": {
+      "description": "Capcom RE Engine (Resident Evil, Devil May Cry, Monster Hunter)",
+      "default_modules": [],
+      "signatures": [
+        {
+          "id": "re_engine_health_dec",
+          "name": "Player Health Decrement",
+          "module": "main",
+          "pattern": "29 73 ?? 48 8B 47 ?? 48 85 C0 74 ?? 48 8B 48 ??",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Generic RE Engine integer health subtraction instruction."
+        },
+        {
+          "id": "re_engine_ammo_dec",
+          "name": "Weapon Magazine Decrement",
+          "module": "main",
+          "pattern": "83 41 ?? FF 48 8B 43 ?? 48 85 C0",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Decrements active magazine count by 1 (add dword ptr [rcx+??], -1)."
+        },
+        {
+          "id": "re_engine_timescale",
+          "name": "RE Engine Global TimeScale",
+          "module": "main",
+          "pattern": "F3 0F 10 05 ?? ?? ?? ?? F3 0F 59 ?? ?? 48 8B 8B ?? ?? ?? ??",
+          "hook_size": 8,
+          "rip_relative": true,
+          "rip_offset": 4,
+          "instruction_length": 8,
+          "description": "Reads global simulation speed multiplier."
+        }
+      ]
+    },
+    "FromSoftware": {
+      "description": "FromSoftware Proprietary Engine (Soulsborne / Sekiro / Elden Ring)",
+      "default_modules": [],
+      "signatures": [
+        {
+          "id": "fromsoft_world_chr_man",
+          "name": "WorldChrMan Singleton",
+          "module": "main",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 48 39 58 ?? 75 ??",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates WorldChrMan singleton managing player and enemy entities."
+        },
+        {
+          "id": "fromsoft_game_data_man",
+          "name": "GameDataMan Singleton",
+          "module": "main",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B 40 ?? 48 8B 40 ?? C3",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates GameDataMan (player stats, currency/souls/runes, inventory)."
+        },
+        {
+          "id": "fromsoft_chr_ins_hp_write",
+          "name": "ChrDataModule HP Write",
+          "module": "main",
+          "pattern": "89 83 ?? ?? ?? ?? 48 8B 5C 24 ?? 48 83 C4 20 5F C3",
+          "hook_size": 6,
+          "rip_relative": false,
+          "description": "Writes updated HP value to ChrDataModule struct."
+        }
+      ]
+    },
+    "RAGE": {
+      "description": "Rockstar Advanced Game Engine (GTA V, RDR2)",
+      "default_modules": [],
+      "signatures": [
+        {
+          "id": "rage_world_ptr",
+          "name": "CWorld / CPedFactory Pointer",
+          "module": "main",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 45 ?? ?? ?? ?? 48 8B 48 08 48 85 C9 74 07",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates RAGE World / CPedFactory base pointer."
+        },
+        {
+          "id": "rage_global_ptr",
+          "name": "RAGE Script Globals Table",
+          "module": "main",
+          "pattern": "4C 8D 05 ?? ?? ?? ?? 4D 8B 08 4D 85 C9 74 11",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates global script variable pointer array."
+        },
+        {
+          "id": "rage_ammo_dec",
+          "name": "RAGE Weapon Ammo Decrement",
+          "module": "main",
+          "pattern": "66 29 ?? ?? 48 8B 5C 24 ?? 48 83 C4 20",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Subtracts fired rounds from weapon clip."
+        }
+      ]
+    },
+    "Creation Engine": {
+      "description": "Bethesda Creation Engine / Creation Engine 2 (Skyrim SE, Fallout 4, Starfield)",
+      "default_modules": [],
+      "signatures": [
+        {
+          "id": "creation_player_ref",
+          "name": "PlayerCharacter Singleton",
+          "module": "main",
+          "pattern": "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? E8 ?? ?? ?? ?? 84 C0",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates PlayerCharacter* global pointer."
+        },
+        {
+          "id": "creation_actor_value_mod",
+          "name": "ActorValueOwner::ModActorValue",
+          "module": "main",
+          "pattern": "F3 0F 11 4C 24 ?? 48 83 EC 38 48 8B 01",
+          "hook_size": 6,
+          "rip_relative": false,
+          "description": "Modifies actor values (Health, Magicka, Stamina, CarryWeight)."
+        }
+      ]
+    }
+  },
+  "titles": {
+    "elden_ring": {
+      "game_name": "Elden Ring",
+      "engine": "FromSoftware",
+      "process_name": "eldenring.exe",
+      "signatures": [
+        {
+          "id": "er_world_chr_man",
+          "name": "Elden Ring WorldChrMan",
+          "module": "eldenring.exe",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 0F 48 39 88 ?? ?? ?? ?? 75 06",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "WorldChrMan base pointer for PlayerIns and EnemyIns."
+        },
+        {
+          "id": "er_runes_add",
+          "name": "Elden Ring Runes Gain/Loss",
+          "module": "eldenring.exe",
+          "pattern": "01 B3 ?? ?? ?? ?? 48 8B 5C 24 ?? 48 83 C4 20",
+          "hook_size": 6,
+          "rip_relative": false,
+          "description": "Modifies player runes in PlayerGameData."
+        }
+      ]
+    },
+    "dark_souls_3": {
+      "game_name": "Dark Souls III",
+      "engine": "FromSoftware",
+      "process_name": "DarkSoulsIII.exe",
+      "signatures": [
+        {
+          "id": "ds3_world_chr_man",
+          "name": "DS3 WorldChrMan",
+          "module": "DarkSoulsIII.exe",
+          "pattern": "48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 48 8B 43 ?? 48 85 C0",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "WorldChrMan singleton in Dark Souls III."
+        }
+      ]
+    },
+    "gta5": {
+      "game_name": "Grand Theft Auto V",
+      "engine": "RAGE",
+      "process_name": "GTA5.exe",
+      "signatures": [
+        {
+          "id": "gta5_world_ptr",
+          "name": "GTA V World Pointer",
+          "module": "GTA5.exe",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 45 ?? ?? ?? ?? 48 8B 48 08 48 85 C9 74 07",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "CWorld / CPedFactory pointer for god mode, vehicle, and player coords."
+        },
+        {
+          "id": "gta5_blip_ptr",
+          "name": "GTA V Blip List Pointer",
+          "module": "GTA5.exe",
+          "pattern": "4C 8D 05 ?? ?? ?? ?? 0F B7 C1",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Waypoint and map blip array pointer."
+        }
+      ]
+    },
+    "rdr2": {
+      "game_name": "Red Dead Redemption 2",
+      "engine": "RAGE",
+      "process_name": "RDR2.exe",
+      "signatures": [
+        {
+          "id": "rdr2_ped_factory",
+          "name": "RDR2 PedFactory Pointer",
+          "module": "RDR2.exe",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B 40 ?? 48 85 C0 74 ?? 8B 80",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "Locates Arthur/John ped structure and horse entity."
+        }
+      ]
+    },
+    "resident_evil_4": {
+      "game_name": "Resident Evil 4 Remake",
+      "engine": "RE Engine",
+      "process_name": "re4.exe",
+      "signatures": [
+        {
+          "id": "re4_hp_write",
+          "name": "RE4 Player HP Write",
+          "module": "re4.exe",
+          "pattern": "89 48 ?? 48 8B 43 ?? 48 85 C0 74 ?? 83 78 ?? 00",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Writes Leon's current HP in chainsaw.PlayerContext."
+        },
+        {
+          "id": "re4_ammo_dec",
+          "name": "RE4 Ammo Decrement",
+          "module": "re4.exe",
+          "pattern": "29 79 ?? 48 8B 4F ?? 48 85 C9 74 ??",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "Subtracts ammo count on weapon fire."
+        }
+      ]
+    },
+    "skyrim_se": {
+      "game_name": "The Elder Scrolls V: Skyrim Special Edition",
+      "engine": "Creation Engine",
+      "process_name": "SkyrimSE.exe",
+      "signatures": [
+        {
+          "id": "skyrimse_player_singleton",
+          "name": "Skyrim SE PlayerCharacter",
+          "module": "SkyrimSE.exe",
+          "pattern": "48 8B 05 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B 88 ?? ?? ?? ?? 48 85 C9",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "PlayerCharacter singleton pointer."
+        }
+      ]
+    },
+    "starfield": {
+      "game_name": "Starfield",
+      "engine": "Creation Engine",
+      "process_name": "Starfield.exe",
+      "signatures": [
+        {
+          "id": "starfield_player_ref",
+          "name": "Starfield PlayerCharacter",
+          "module": "Starfield.exe",
+          "pattern": "48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? 48 8B 01 FF 90 ?? ?? ?? ??",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "PlayerCharacter singleton in Creation Engine 2."
+        }
+      ]
+    },
+    "palworld": {
+      "game_name": "Palworld",
+      "engine": "Unreal Engine 4/5",
+      "process_name": "Palworld-Win64-Shipping.exe",
+      "signatures": [
+        {
+          "id": "palworld_gworld",
+          "name": "Palworld GWorld",
+          "module": "Palworld-Win64-Shipping.exe",
+          "pattern": "48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 41 B0 01",
+          "hook_size": 7,
+          "rip_relative": true,
+          "rip_offset": 3,
+          "instruction_length": 7,
+          "description": "UE5 GWorld pointer for Palworld."
+        }
+      ]
+    },
+    "hollow_knight": {
+      "game_name": "Hollow Knight",
+      "engine": "Unity/Mono",
+      "process_name": "hollow_knight.exe",
+      "signatures": [
+        {
+          "id": "hk_player_data_geo",
+          "name": "Hollow Knight Geo / Health Update",
+          "module": "GameAssembly.dll",
+          "pattern": "01 73 ?? 48 8B 4B ?? 48 85 C9 74 ?? 48 8B 01",
+          "hook_size": 5,
+          "rip_relative": false,
+          "description": "PlayerData currency/health update in Unity."
+        }
+      ]
+    }
+  }
+}

@@ -2161,6 +2161,109 @@
             4
           ],
           "hotkey": "NUMPAD 4"
+        },
+        {
+          "id": "pal_spheres",
+          "description": "Esferas Pal Infinitas (Pal Spheres)",
+          "type": "4 Bytes",
+          "default_value": 999,
+          "address": "\"Palworld-Win64-Shipping.exe\"+06A12000",
+          "offsets": [
+            48,
+            184,
+            16,
+            0
+          ],
+          "aob_id": "palworld_gworld",
+          "hotkey": "NUMPAD 5"
+        },
+        {
+          "id": "pal_gold",
+          "description": "Ouro / Moedas Ilimitadas (999.999)",
+          "type": "4 Bytes",
+          "default_value": 999999,
+          "address": "\"Palworld-Win64-Shipping.exe\"+06A12000",
+          "offsets": [
+            48,
+            184,
+            24,
+            0
+          ],
+          "aob_id": "palworld_gworld",
+          "hotkey": "NUMPAD 6"
+        },
+        {
+          "id": "pal_party_hp",
+          "description": "Vida Máxima dos Pals na Equipe",
+          "type": "Float",
+          "default_value": 9999.0,
+          "address": "\"Palworld-Win64-Shipping.exe\"+06A12000",
+          "offsets": [
+            48,
+            192,
+            8,
+            0
+          ],
+          "aob_id": "palworld_gworld",
+          "hotkey": "NUMPAD 7"
+        }
+      ]
+    },
+    {
+      "id": "cs16",
+      "game_name": "Counter-Strike 1.6 (Offline / Bots)",
+      "engine_type": "GoldSrc (32-bit)",
+      "process_name": "hl.exe",
+      "cheats": [
+        {
+          "id": "cs16_hp",
+          "description": "Vida Infinita (HP 255)",
+          "type": "Float",
+          "default_value": 255.0,
+          "address": "\"hw.dll\"+0080D8D8",
+          "offsets": [
+            4,
+            352
+          ],
+          "hotkey": "NUMPAD 1"
+        },
+        {
+          "id": "cs16_armor",
+          "description": "Colete / Kevlar Infinito (255)",
+          "type": "Float",
+          "default_value": 255.0,
+          "address": "\"hw.dll\"+0080D8D8",
+          "offsets": [
+            4,
+            364
+          ],
+          "hotkey": "NUMPAD 2"
+        },
+        {
+          "id": "cs16_money",
+          "description": "Dinheiro Infinito ($16.000)",
+          "type": "4 Bytes",
+          "default_value": 16000,
+          "address": "\"mp.dll\"+00112A40",
+          "offsets": [
+            124,
+            452
+          ],
+          "aob_id": "cs16_money_update",
+          "hotkey": "NUMPAD 3"
+        },
+        {
+          "id": "cs16_ammo",
+          "description": "Munição Infinita (Pente / Reserva)",
+          "type": "4 Bytes",
+          "default_value": 99,
+          "address": "\"mp.dll\"+00112A40",
+          "offsets": [
+            124,
+            612
+          ],
+          "aob_id": "cs16_ammo_dec",
+          "hotkey": "NUMPAD 4"
         }
       ]
     },

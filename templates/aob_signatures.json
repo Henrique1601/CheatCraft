@@ -416,6 +416,31 @@
           "description": "PlayerData currency/health update in Unity."
         }
       ]
+    },
+    "cs16": {
+      "game_name": "Counter-Strike 1.6 (Offline / Bots)",
+      "engine": "GoldSrc (32-bit)",
+      "process_name": "hl.exe",
+      "signatures": [
+        {
+          "id": "cs16_money_update",
+          "name": "CS 1.6 Account Money",
+          "module": "mp.dll",
+          "pattern": "8B 86 ?? ?? ?? ?? 03 C3 89 86 ?? ?? ?? ??",
+          "hook_size": 6,
+          "rip_relative": false,
+          "description": "GoldSrc player account money update in offline/bot matches."
+        },
+        {
+          "id": "cs16_ammo_dec",
+          "name": "CS 1.6 Weapon Clip Decrement",
+          "module": "mp.dll",
+          "pattern": "FF 8E ?? ?? ?? ?? 8B 46 ?? 85 C0",
+          "hook_size": 6,
+          "rip_relative": false,
+          "description": "GoldSrc weapon clip ammo decrement."
+        }
+      ]
     }
   }
 }

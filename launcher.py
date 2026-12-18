@@ -18,6 +18,8 @@ from core.speedhack_controller import SpeedhackController
 from core.ai_assistant import AIAssistantEngine
 from core.save_vault import SaveGameVault
 from core.pattern_scanner import PatternScanner
+from core.aob_library import AOBLibrary
+from core.pointer_scanner import PointerScanner
 from memory_engine import MemoryEngine
 
 ctk.set_appearance_mode("dark")
@@ -57,11 +59,13 @@ class CheatCraftApp(ctk.CTk):
         self._registered_hotkeys = []
         self.was_connected = False
 
-        # Módulos do Core v4.0
+        # Módulos do Core v5.0
         self.mem = MemoryEngine(process_name=self.selected_game["process_name"] if self.selected_game else "")
         self.scanner = MemoryScanner()
+        self.aob_lib = AOBLibrary()
         self.hud = InGameHUDOverlay()
         self.speedhack = SpeedhackController(self.mem)
+        self.auto_detect_enabled = True
 
         self._build_layout()
         self._setup_game_hotkeys()
@@ -203,6 +207,16 @@ class CheatCraftApp(ctk.CTk):
             command=self._launch_hud
         )
         hud_btn.pack(padx=20, pady=(4, 4), fill="x")
+
+        # Botão Novo Perfil de Jogo (Qualquer .EXE)
+        new_game_btn = ctk.CTkButton(
+            sidebar,
+            text="➕ Novo Jogo / Processo",
+            fg_color="#1f3b4d",
+            hover_color="#2a526b",
+            command=self._open_new_game_modal
+        )
+        new_game_btn.pack(padx=20, pady=(4, 4), fill="x")
 
         # Botão Escanear Steam
         scan_btn = ctk.CTkButton(
@@ -551,11 +565,16 @@ class CheatCraftApp(ctk.CTk):
                             if cheat_proc and connected_proc and cheat_proc != connected_proc:
                                 continue
 
-                            addr_spec = cheat.get("address", cheat.get("base_offset"))
-                            if addr_spec is None:
-                                continue
                             offsets = cheat.get("offsets", [])
-                            resolved_addr = self.mem.resolve_pointer(addr_spec, offsets)
+                            resolved_aob = cheat.get("_resolved_aob_addr")
+                            if resolved_aob and not offsets:
+                                resolved_addr = resolved_aob
+                            else:
+                                addr_spec = cheat.get("address", cheat.get("base_offset"))
+                                if addr_spec is None:
+                                    continue
+                                resolved_addr = self.mem.resolve_pointer(addr_spec, offsets)
+
                             if not resolved_addr or resolved_addr <= 0:
                                 continue
 
@@ -773,184 +792,383 @@ class CheatCraftApp(ctk.CTk):
 
     def _open_scanner_modal(self):
         modal = ctk.CTkToplevel(self)
-        modal.title("🔍 CheatCraft Memory Scanner")
-        modal.geometry("520x460")
+        modal.title("🔍 CheatCraft Universal Memory & Pointer Scanner")
+        modal.geometry("680x580")
         modal.resizable(False, False)
 
-        header_lbl = ctk.CTkLabel(modal, text="Scanner de Memória em Tempo Real", font=ctk.CTkFont(size=15, weight="bold"))
-        header_lbl.pack(pady=(15, 5))
+        header_lbl = ctk.CTkLabel(
+            modal,
+            text="Scanner Universal + Pointer Scan + Criar Cheat na Hora",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color="#00d2ff"
+        )
+        header_lbl.pack(pady=(12, 4))
 
         input_frame = ctk.CTkFrame(modal, fg_color="transparent")
-        input_frame.pack(fill="x", padx=20, pady=5)
+        input_frame.pack(fill="x", padx=20, pady=4)
 
-        val_entry = ctk.CTkEntry(input_frame, placeholder_text="Valor atual no jogo (ex: 100)")
+        val_entry = ctk.CTkEntry(input_frame, placeholder_text="Valor atual no jogo (ex: 100, 16000)")
         val_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
-        type_combo = ctk.CTkComboBox(input_frame, values=["4 Bytes", "Float"], width=120)
+        type_combo = ctk.CTkComboBox(input_frame, values=["4 Bytes", "Float", "Double"], width=120)
         type_combo.pack(side="right")
 
         btn_frame = ctk.CTkFrame(modal, fg_color="transparent")
-        btn_frame.pack(fill="x", padx=20, pady=10)
+        btn_frame.pack(fill="x", padx=20, pady=6)
 
-        results_box = ctk.CTkTextbox(modal, height=220)
-        results_box.pack(fill="both", expand=True, padx=20, pady=5)
+        status_lbl = ctk.CTkLabel(
+            modal,
+            text="Digite o valor atual no jogo e clique em 'First Scan'.",
+            font=ctk.CTkFont(size=11),
+            text_color="#9090b0",
+            anchor="w"
+        )
+        status_lbl.pack(fill="x", padx=20, pady=(2, 4))
 
-        def do_first_scan():
+        results_scroll = ctk.CTkScrollableFrame(modal, label_text="ENDEREÇOS ENCONTRADOS (CLIQUE PARA SELECIONAR)", height=230)
+        results_scroll.pack(fill="both", expand=True, padx=20, pady=4)
+
+        pointer_scroll = ctk.CTkScrollableFrame(modal, label_text="CADEIAS DE PONTEIROS ESTÁTICOS (SOBREVIVE AO REINÍCIO)", height=110)
+        pointer_scroll.pack(fill="x", padx=20, pady=4)
+
+        scanner_state = {
+            "addresses": [],
+            "selected_addr": None,
+            "selected_pointer": None,
+            "val_type": "4 Bytes",
+        }
+
+        def _render_address_rows(addrs):
+            for w in results_scroll.winfo_children():
+                w.destroy()
+
+            val_type = type_combo.get()
+            for addr in addrs[:50]:
+                cur_val = PointerScanner.read_current_value(self.mem, addr, val_type)
+                val_txt = f"{cur_val}" if cur_val is not None else "?"
+                is_sel = (scanner_state["selected_addr"] == addr)
+                row_btn = ctk.CTkButton(
+                    results_scroll,
+                    text=f"0x{addr:08X}   |   Valor Atual: {val_txt}",
+                    anchor="w",
+                    height=26,
+                    fg_color="#0066cc" if is_sel else ("#222234", "#181826"),
+                    hover_color="#2d3d5c",
+                    font=ctk.CTkFont(family="Consolas", size=12),
+                    command=lambda a=addr: _select_address(a),
+                )
+                row_btn.pack(fill="x", pady=2)
+
+            if len(addrs) > 50:
+                ctk.CTkLabel(
+                    results_scroll,
+                    text=f"... e mais {len(addrs) - 50} endereços. Faça 'Next Scan' para filtrar.",
+                    text_color="#8888aa",
+                    font=ctk.CTkFont(size=11),
+                ).pack(pady=4)
+
+        def _select_address(addr):
+            scanner_state["selected_addr"] = addr
+            scanner_state["selected_pointer"] = None
+            status_lbl.configure(text=f"Selecionado: 0x{addr:08X} — Pronto para Pointer Scan ou Vincular Cheat!", text_color="#00ff66")
+            _render_address_rows(scanner_state["addresses"])
+
+        def _render_pointer_rows(chains):
+            for w in pointer_scroll.winfo_children():
+                w.destroy()
+            if not chains:
+                ctk.CTkLabel(pointer_scroll, text="Nenhum ponteiro estático 1-nível encontrado.", text_color="#8888aa", font=ctk.CTkFont(size=11)).pack(pady=6)
+                return
+            for ch in chains:
+                offs_txt = ", ".join(hex(o) for o in ch["offsets"])
+                is_sel = (scanner_state["selected_pointer"] == ch)
+                p_btn = ctk.CTkButton(
+                    pointer_scroll,
+                    text=f"{ch['address']}  ->  [{offs_txt}]",
+                    anchor="w",
+                    height=24,
+                    fg_color="#007755" if is_sel else ("#222234", "#181826"),
+                    hover_color="#2d4d44",
+                    font=ctk.CTkFont(family="Consolas", size=11),
+                    command=lambda c=ch: _select_pointer(c),
+                )
+                p_btn.pack(fill="x", pady=2)
+
+        def _select_pointer(chain):
+            scanner_state["selected_pointer"] = chain
+            status_lbl.configure(text=f"Ponteiro selecionado: {chain['address']} {chain['offsets']}", text_color="#00ffcc")
+            _render_pointer_rows([chain])
+
+        def _set_scan_buttons(state):
+            for b in (fs_btn, ns_btn, refresh_btn, ptr_btn, bind_btn):
+                try:
+                    b.configure(state=state)
+                except Exception:
+                    pass
+
+        def _run_scan(mode):
             v = val_entry.get().strip()
             if not v:
                 return
-            fs_btn.configure(state="disabled")
-            ns_btn.configure(state="disabled")
-            results_box.delete("1.0", "end")
-            results_box.insert("end", f"Buscando '{v}' na memória do processo em segundo plano...\nPor favor, aguarde...\n")
             val_type = type_combo.get()
+            scanner_state["val_type"] = val_type
+            _set_scan_buttons("disabled")
+            status_lbl.configure(text=f"Executando {mode} para '{v}' ({val_type})...", text_color="#ffcc00")
 
-            def _scan_worker():
+            def _worker():
                 try:
-                    if not self.mem.pm:
-                        def _show_err():
-                            try:
-                                if modal.winfo_exists():
-                                    results_box.delete("1.0", "end")
-                                    results_box.insert("end", "Erro: Processo do jogo não está conectado!\n")
-                            except Exception:
-                                pass
-                        try:
-                            if modal.winfo_exists():
-                                modal.after(0, _show_err)
-                        except Exception:
-                            pass
+                    if not self.mem.pm or not self.mem.is_connected:
+                        if modal.winfo_exists():
+                            modal.after(0, lambda: status_lbl.configure(text="Erro: Processo do jogo não está conectado!", text_color="#ff5555"))
                         return
 
-                    self.scanner.set_process(self.mem.pm)
-                    res = self.scanner.first_scan(v, val_type=val_type)
+                    if mode == "First Scan":
+                        self.scanner.set_process(self.mem.pm)
+                        res = self.scanner.first_scan(v, val_type=val_type)
+                    else:
+                        res = self.scanner.next_scan(v, val_type=val_type)
 
-                    def _show_res():
-                        try:
-                            if modal.winfo_exists():
-                                results_box.delete("1.0", "end")
-                                results_box.insert("end", f"Concluído! Encontrados {len(res)} endereços.\n\n")
-                                for a in res[:30]:
-                                    results_box.insert("end", f"0x{a:08X}\n")
-                                if len(res) > 30:
-                                    results_box.insert("end", f"... e mais {len(res)-30} endereços.\n")
-                        except Exception:
-                            pass
+                    scanner_state["addresses"] = res
+                    if res and scanner_state["selected_addr"] not in res:
+                        scanner_state["selected_addr"] = res[0] if len(res) <= 50 else None
 
-                    try:
+                    def _update():
                         if modal.winfo_exists():
-                            modal.after(0, _show_res)
-                    except Exception:
-                        pass
+                            status_lbl.configure(text=f"{mode} concluído: {len(res)} endereços encontrados.", text_color="#00ff66" if res else "#ffaa44")
+                            _render_address_rows(res)
+
+                    if modal.winfo_exists():
+                        modal.after(0, _update)
                 except Exception as ex:
-                    def _show_exc():
-                        try:
-                            if modal.winfo_exists():
-                                results_box.delete("1.0", "end")
-                                results_box.insert("end", f"Erro durante First Scan: {ex}\n")
-                        except Exception:
-                            pass
-                    try:
-                        if modal.winfo_exists():
-                            modal.after(0, _show_exc)
-                    except Exception:
-                        pass
+                    if modal.winfo_exists():
+                        modal.after(0, lambda e=ex: status_lbl.configure(text=f"Erro no {mode}: {e}", text_color="#ff5555"))
                 finally:
-                    def _reenable():
-                        try:
-                            if modal.winfo_exists():
-                                fs_btn.configure(state="normal")
-                                ns_btn.configure(state="normal")
-                        except Exception:
-                            pass
-                    try:
-                        if modal.winfo_exists():
-                            modal.after(0, _reenable)
-                    except Exception:
-                        pass
+                    if modal.winfo_exists():
+                        modal.after(0, lambda: _set_scan_buttons("normal"))
 
-            threading.Thread(target=_scan_worker, daemon=True).start()
+            threading.Thread(target=_worker, daemon=True).start()
 
-        def do_next_scan():
-            v = val_entry.get().strip()
-            if not v:
+        def do_refresh_values():
+            if scanner_state["addresses"]:
+                _render_address_rows(scanner_state["addresses"])
+
+        def do_pointer_scan():
+            target = scanner_state["selected_addr"]
+            if not target:
+                messagebox.showwarning("Pointer Scan", "Selecione um endereço encontrado primeiro.")
                 return
-            fs_btn.configure(state="disabled")
-            ns_btn.configure(state="disabled")
-            results_box.delete("1.0", "end")
-            results_box.insert("end", f"Filtrando para novo valor '{v}' em segundo plano...\nPor favor, aguarde...\n")
-            val_type = type_combo.get()
+            _set_scan_buttons("disabled")
+            status_lbl.configure(text=f"Buscando ponteiros estáticos para 0x{target:08X}...", text_color="#ffcc00")
 
-            def _next_worker():
+            def _ptr_worker():
                 try:
-                    if not self.mem.pm:
-                        def _show_err():
-                            try:
-                                if modal.winfo_exists():
-                                    results_box.delete("1.0", "end")
-                                    results_box.insert("end", "Erro: Processo do jogo não está conectado!\n")
-                            except Exception:
-                                pass
-                        try:
-                            if modal.winfo_exists():
-                                modal.after(0, _show_err)
-                        except Exception:
-                            pass
-                        return
-
-                    res = self.scanner.next_scan(v, val_type=val_type)
-
-                    def _show_res():
-                        try:
-                            if modal.winfo_exists():
-                                results_box.delete("1.0", "end")
-                                results_box.insert("end", f"Concluído! Restaram {len(res)} endereços filtrados:\n\n")
-                                for a in res[:30]:
-                                    results_box.insert("end", f"0x{a:08X}\n")
-                                if len(res) > 30:
-                                    results_box.insert("end", f"... e mais {len(res)-30} endereços.\n")
-                        except Exception:
-                            pass
-
-                    try:
-                        if modal.winfo_exists():
-                            modal.after(0, _show_res)
-                    except Exception:
-                        pass
+                    chains = PointerScanner.find_pointer_chains(self.mem, target)
+                    if modal.winfo_exists():
+                        modal.after(0, lambda: (
+                            status_lbl.configure(text=f"Pointer Scan concluído: {len(chains)} ponteiro(s) estático(s).", text_color="#00ff66" if chains else "#ffaa44"),
+                            _render_pointer_rows(chains),
+                        ))
                 except Exception as ex:
-                    def _show_exc():
-                        try:
-                            if modal.winfo_exists():
-                                results_box.delete("1.0", "end")
-                                results_box.insert("end", f"Erro durante Next Scan: {ex}\n")
-                        except Exception:
-                            pass
-                    try:
-                        if modal.winfo_exists():
-                            modal.after(0, _show_exc)
-                    except Exception:
-                        pass
+                    if modal.winfo_exists():
+                        modal.after(0, lambda e=ex: status_lbl.configure(text=f"Erro no Pointer Scan: {e}", text_color="#ff5555"))
                 finally:
-                    def _reenable():
-                        try:
-                            if modal.winfo_exists():
-                                fs_btn.configure(state="normal")
-                                ns_btn.configure(state="normal")
-                        except Exception:
-                            pass
-                    try:
-                        if modal.winfo_exists():
-                            modal.after(0, _reenable)
-                    except Exception:
-                        pass
+                    if modal.winfo_exists():
+                        modal.after(0, lambda: _set_scan_buttons("normal"))
 
-            threading.Thread(target=_next_worker, daemon=True).start()
+            threading.Thread(target=_ptr_worker, daemon=True).start()
 
-        fs_btn = ctk.CTkButton(btn_frame, text="First Scan", fg_color="#0080ff", hover_color="#0066cc", command=do_first_scan)
-        fs_btn.pack(side="left", padx=(0, 10), fill="x", expand=True)
+        def do_bind_cheat():
+            if not self.selected_game:
+                messagebox.showwarning("Vincular Cheat", "Selecione ou crie um perfil de jogo primeiro.")
+                return
+            ptr = scanner_state["selected_pointer"]
+            addr = scanner_state["selected_addr"]
+            if not ptr and not addr:
+                messagebox.showwarning("Vincular Cheat", "Selecione um endereço ou ponteiro encontrado primeiro.")
+                return
 
-        ns_btn = ctk.CTkButton(btn_frame, text="Next Scan", fg_color="#00a86b", hover_color="#008f5a", command=do_next_scan)
-        ns_btn.pack(side="right", fill="x", expand=True)
+            addr_str = ptr["address"] if ptr else f"0x{addr:X}"
+            offsets = ptr["offsets"] if ptr else []
+            self._open_bind_cheat_dialog(addr_str, offsets, type_combo.get(), parent=modal)
+
+        fs_btn = ctk.CTkButton(btn_frame, text="First Scan", width=95, fg_color="#0080ff", hover_color="#0066cc", command=lambda: _run_scan("First Scan"))
+        fs_btn.pack(side="left", padx=(0, 6))
+
+        ns_btn = ctk.CTkButton(btn_frame, text="Next Scan", width=95, fg_color="#00a86b", hover_color="#008f5a", command=lambda: _run_scan("Next Scan"))
+        ns_btn.pack(side="left", padx=(0, 6))
+
+        refresh_btn = ctk.CTkButton(btn_frame, text="🔄 Valores", width=85, fg_color="#2c2c40", hover_color="#3a3a55", command=do_refresh_values)
+        refresh_btn.pack(side="left", padx=(0, 6))
+
+        ptr_btn = ctk.CTkButton(btn_frame, text="🔎 Pointer Scan", width=115, fg_color="#443366", hover_color="#5a4488", command=do_pointer_scan)
+        ptr_btn.pack(side="left", padx=(0, 6))
+
+        bind_btn = ctk.CTkButton(btn_frame, text="⚡ Criar / Calibrar Cheat", fg_color="#cc6600", hover_color="#e67300", font=ctk.CTkFont(weight="bold"), command=do_bind_cheat)
+        bind_btn.pack(side="right", fill="x", expand=True)
+
+    def _open_bind_cheat_dialog(self, addr_str, offsets, val_type, parent=None):
+        """Permite criar um cheat novo na hora ou calibrar um cheat existente com o endereço/ponteiro encontrado."""
+        dlg = ctk.CTkToplevel(parent or self)
+        dlg.title("⚡ Criar ou Calibrar Cheat")
+        dlg.geometry("460x440")
+        dlg.resizable(False, False)
+
+        ctk.CTkLabel(dlg, text=f"Endereço / Ponteiro: {addr_str} {offsets}", font=ctk.CTkFont(size=11, weight="bold"), text_color="#00d2ff").pack(padx=20, pady=(14, 6), anchor="w")
+
+        existing_cheats = self.selected_game.get("cheats", []) if self.selected_game else []
+        calib_options = ["➕ Criar Novo Cheat"] + [f"Calibrar: {c['description']}" for c in existing_cheats]
+
+        ctk.CTkLabel(dlg, text="Modo:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(4, 2))
+        mode_combo = ctk.CTkComboBox(dlg, values=calib_options)
+        mode_combo.set(calib_options[0])
+        mode_combo.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(dlg, text="Nome do Novo Cheat (se criar novo):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        name_entry = ctk.CTkEntry(dlg, placeholder_text="Ex: Pal Spheres Infinitas / Dinheiro CS 1.6")
+        name_entry.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(dlg, text="Valor para Congelar:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        val_entry = ctk.CTkEntry(dlg, placeholder_text="Ex: 999 ou 16000")
+        val_entry.insert(0, "999.0" if val_type == "Float" else "999")
+        val_entry.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(dlg, text="Hotkey (Opcional):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        hk_entry = ctk.CTkEntry(dlg, placeholder_text="Ex: NUMPAD 5")
+        hk_entry.insert(0, f"NUMPAD {min(len(existing_cheats) + 1, 9)}")
+        hk_entry.pack(fill="x", padx=20)
+
+        def _apply_bind():
+            choice = mode_combo.get()
+            raw_val = val_entry.get().strip()
+            try:
+                parsed_val = float(raw_val) if val_type in ("Float", "Double") else int(float(raw_val))
+            except ValueError:
+                parsed_val = 999.0 if val_type in ("Float", "Double") else 999
+
+            if choice == "➕ Criar Novo Cheat":
+                desc = name_entry.get().strip() or f"Cheat ({addr_str})"
+                new_cheat = {
+                    "id": f"custom_{int(time.time())}",
+                    "description": desc,
+                    "type": val_type,
+                    "default_value": parsed_val,
+                    "address": addr_str,
+                    "offsets": list(offsets),
+                    "hotkey": hk_entry.get().strip() or "None",
+                }
+                self.selected_game["cheats"].append(new_cheat)
+            else:
+                idx = calib_options.index(choice) - 1
+                if 0 <= idx < len(existing_cheats):
+                    target = existing_cheats[idx]
+                    target["address"] = addr_str
+                    target["offsets"] = list(offsets)
+                    target["type"] = val_type
+                    target["default_value"] = parsed_val
+
+            self._save_presets()
+            self._setup_game_hotkeys()
+            self._render_cheats_list()
+            dlg.destroy()
+            messagebox.showinfo("CheatCraft", "Cheat salvo e calibrado com sucesso!")
+
+        ctk.CTkButton(dlg, text="💾 Salvar & Aplicar no Jogo", fg_color="#00a86b", hover_color="#008f5a", command=_apply_bind).pack(fill="x", padx=20, pady=20)
+
+    def _open_new_game_modal(self):
+        """Permite criar um perfil de jogo na hora escolhendo qualquer processo ativo no PC ou digitando o .exe."""
+        modal = ctk.CTkToplevel(self)
+        modal.title("➕ Novo Perfil de Jogo (Qualquer .EXE)")
+        modal.geometry("500x460")
+        modal.resizable(False, False)
+
+        ctk.CTkLabel(modal, text="Processos em Execução (clique para preencher):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(14, 4))
+
+        proc_names = []
+        try:
+            import pymem.process
+            seen = set()
+            ignored = {"svchost.exe", "conhost.exe", "csrss.exe", "lsass.exe", "services.exe", "wininit.exe", "dwm.exe", "explorer.exe", "system", "registry"}
+            for p in pymem.process.list_processes():
+                nm = p.szExeFile.decode("utf-8", errors="ignore") if isinstance(p.szExeFile, bytes) else str(p.szExeFile)
+                if nm.lower().endswith(".exe") and nm.lower() not in ignored and nm.lower() not in seen:
+                    seen.add(nm.lower())
+                    proc_names.append(nm)
+            proc_names.sort(key=str.lower)
+        except Exception:
+            proc_names = []
+
+        proc_combo = ctk.CTkComboBox(modal, values=proc_names or ["game.exe"])
+        proc_combo.pack(fill="x", padx=20, pady=(0, 8))
+
+        ctk.CTkLabel(modal, text="Nome do Executável (.exe):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(6, 2))
+        exe_entry = ctk.CTkEntry(modal, placeholder_text="Ex: hl.exe ou Palworld-Win64-Shipping.exe")
+        exe_entry.pack(fill="x", padx=20)
+
+        def _on_proc_pick(choice):
+            exe_entry.delete(0, "end")
+            exe_entry.insert(0, choice)
+            if not name_entry.get().strip():
+                name_entry.insert(0, choice.replace(".exe", "").replace("_", " ").title())
+
+        proc_combo.configure(command=_on_proc_pick)
+
+        ctk.CTkLabel(modal, text="Nome do Jogo:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        name_entry = ctk.CTkEntry(modal, placeholder_text="Ex: Counter-Strike 1.6 (Offline)")
+        name_entry.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(modal, text="Engine:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        engine_combo = ctk.CTkComboBox(modal, values=["Nativo / Custom", "Unreal Engine 5", "Unity", "GoldSrc (32-bit)", "RE Engine", "Creation Engine"])
+        engine_combo.pack(fill="x", padx=20)
+
+        def _create_profile():
+            exe = exe_entry.get().strip() or proc_combo.get().strip()
+            gname = name_entry.get().strip() or exe.replace(".exe", "")
+            if not exe:
+                return
+            gid = gname.lower().replace(" ", "_").replace(":", "")
+            existing = next((p for p in self.presets if p["process_name"].lower() == exe.lower()), None)
+            if existing:
+                self._select_game(existing)
+                modal.destroy()
+                return
+
+            new_game = {
+                "id": gid,
+                "game_name": gname,
+                "engine_type": engine_combo.get(),
+                "process_name": exe,
+                "cheats": [],
+            }
+            self.presets.insert(0, new_game)
+            self._save_presets()
+            self._select_game(new_game)
+            modal.destroy()
+            messagebox.showinfo("Perfil Criado", f"Perfil '{gname}' ({exe}) criado!\nUse o Memory Scanner para achar e vincular seus cheats na hora.")
+
+        ctk.CTkButton(modal, text="✅ Criar Perfil & Abrir", fg_color="#0080ff", hover_color="#0066cc", command=_create_profile).pack(fill="x", padx=20, pady=22)
+
+    def _resolve_game_aobs_async(self, game_dict):
+        """Resolve assinaturas AOB configuradas nos cheats do jogo conectado em segundo plano."""
+        if not game_dict or not self.mem.is_connected:
+            return
+
+        def _worker():
+            for cheat in game_dict.get("cheats", []):
+                aob_id = cheat.get("aob_id")
+                aob_pat = cheat.get("aob_pattern")
+                try:
+                    if aob_id and self.aob_lib.get_signature(aob_id):
+                        resolved = self.aob_lib.scan_signature(self.mem, aob_id, resolve_rip=True)
+                        if resolved:
+                            cheat["_resolved_aob_addr"] = resolved
+                    elif aob_pat:
+                        resolved = self.aob_lib.scan_aob(self.mem, aob_pat)
+                        if resolved:
+                            cheat["_resolved_aob_addr"] = resolved
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _export_cheat_table(self):
         if not self.selected_game:
@@ -1064,6 +1282,22 @@ class CheatCraftApp(ctk.CTk):
                     })
             self.after(0, self._render_game_list)
 
+    def _find_running_preset(self):
+        """Checks active OS processes and returns the first matching preset in self.presets."""
+        try:
+            import pymem.process
+            running = set()
+            for p in pymem.process.list_processes():
+                nm = p.szExeFile.decode("utf-8", errors="ignore") if isinstance(p.szExeFile, bytes) else str(p.szExeFile)
+                running.add(nm.lower())
+            for preset in self.presets:
+                proc = preset.get("process_name", "").lower()
+                if proc and proc in running:
+                    return preset
+        except Exception:
+            pass
+        return None
+
     def _start_process_monitor_async(self):
         def monitor():
             while True:
@@ -1075,15 +1309,25 @@ class CheatCraftApp(ctk.CTk):
                         if not self.was_connected:
                             SoundFeedback.play_connected()
                             self.was_connected = True
-                        self.after(0, lambda: self.status_badge.configure(
-                            text=f"● Conectado ({proc_name})", text_color="#00ff66"
+                            self._resolve_game_aobs_async(self.selected_game)
+                        self.after(0, lambda p=proc_name: self.status_badge.configure(
+                            text=f"● Conectado ({p})", text_color="#00ff66"
                         ))
                     else:
                         if self.was_connected:
                             SoundFeedback.play_disconnected()
                             self.was_connected = False
-                        self.after(0, lambda: self.status_badge.configure(
-                            text=f"● Desconectado ({proc_name})", text_color="#ff5555"
+
+                        # Auto-detecta se outro jogo do catálogo foi aberto
+                        if self.auto_detect_enabled:
+                            matched = self._find_running_preset()
+                            if matched and matched.get("id") != self.selected_game.get("id"):
+                                self.after(0, lambda g=matched: self._select_game(g))
+                                time.sleep(0.5)
+                                continue
+
+                        self.after(0, lambda p=proc_name: self.status_badge.configure(
+                            text=f"● Desconectado ({p})", text_color="#ff5555"
                         ))
                 time.sleep(1.5)
 

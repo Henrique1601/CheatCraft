@@ -27,9 +27,15 @@ class CheatCraftApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("⚡ CheatCraft Studio v4.5 // Mega Catálogo AAA & Mod Studio")
+        self.title("⚡ CheatCraft Studio v5.0 // Mega Catálogo AAA, AOB & DX11 Overlay")
         self.geometry("1140x760")
         self.minsize(1020, 680)
+        icon_path = os.path.join(os.path.dirname(__file__), "assets", "cheatcraft.ico")
+        if os.path.exists(icon_path):
+            try:
+                self.iconbitmap(icon_path)
+            except Exception:
+                pass
 
         # Temas Visuais
         self.themes = {

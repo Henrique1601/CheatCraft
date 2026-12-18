@@ -9,6 +9,7 @@ a = Analysis(
     datas=[
         ('templates', 'templates'),
         ('core', 'core'),
+        ('assets', 'assets'),
     ],
     hiddenimports=[
         'customtkinter',
@@ -44,6 +45,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon='assets/cheatcraft.ico',
     uac_admin=True,
 )
 coll = COLLECT(

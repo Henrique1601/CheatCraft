@@ -380,5 +380,163 @@ class TestCheatCraftStudio(unittest.TestCase):
             self.assertEqual(len(app._registered_hotkeys), 0)
             self.assertIsNone(app._insert_hotkey)
 
+    def test_13_pattern_scanner_wildcards_and_regex(self):
+        """Verify PatternScanner handles '?'/'??' wildcards via regex bytes instead of literal 0x00."""
+        from core.pattern_scanner import PatternScanner
+
+        pat, mask = PatternScanner.parse_aob_string("48 89 5C ?? 57 ? 20")
+        self.assertEqual(mask, "xxx?x?x")
+        self.assertEqual(pat, b"\x48\x89\x5c\x00\x57\x00\x20")
+
+        regex_pat = PatternScanner.aob_to_regex("48 2E ?? 57 ? 0A")
+        self.assertIn(b"\\.", regex_pat)
+        self.assertIn(b".", regex_pat)
+
+        # Non-zero bytes at wildcard positions (0xAA, 0xFF, 0x0A)
+        buf = b"\x00\x90\x48\x89\x5c\xaa\x57\xff\x20\x0a\x48\x89\x5c\x0a\x57\x55\x20"
+        hits = PatternScanner.find_in_buffer(buf, "48 89 5C ?? 57 ? 20", base_address=0x140000000, max_results=5)
+        self.assertEqual(hits, [0x140000002, 0x14000000A])
+
+        # Invalid hex raises ValueError
+        with self.assertRaises(ValueError):
+            PatternScanner.aob_to_regex("48 GG 57")
+        with self.assertRaises(ValueError):
+            PatternScanner.parse_aob_string("   ")
+
+        # scan_module_aob must pass regex bytes (with b'.' wildcard), not raw 0x00 bytes
+        fake_pm = MagicMock()
+        fake_pm.process_handle = 1234
+        fake_module = MagicMock()
+        with patch("pymem.process.module_from_name", return_value=fake_module), \
+             patch("pymem.pattern.pattern_scan_module", return_value=0x140001234) as mock_scan:
+            addr = PatternScanner.scan_module_aob(fake_pm, "game.exe", "48 8B ?? 90")
+            self.assertEqual(addr, 0x140001234)
+            sent_pattern = mock_scan.call_args[0][2]
+            self.assertEqual(sent_pattern, b"\x48\x8b.\x90")
+            self.assertNotIn(b"\x00", sent_pattern)
+
+    def test_14_patch_engine_apply_expected_mismatch_and_revert(self):
+        """Verify PatchEngine AoB/aob_id resolution, expected_bytes safety abort, revert, and EventLog."""
+        from core.patch_engine import EventLog, PatchEngine, parse_hex_bytes
+
+        self.assertEqual(parse_hex_bytes("90 0xEB 12"), b"\x90\xeb\x12")
+        with self.assertRaises(ValueError):
+            parse_hex_bytes("90 ZZ")
+
+        log = EventLog()
+        mem = MemoryEngine(process_name="game.exe")
+        mem.is_connected = True
+        mem._connected_process_name = "game.exe"
+        mem.pm = MagicMock()
+
+        # Fake memory buffer at 0x140001000
+        memory_state = {0x140001002: b"\x29\x79\x18"}
+        mem.read_bytes = MagicMock(side_effect=lambda addr, n: memory_state.get(addr, b"")[:n])
+
+        def fake_patch(addr, data):
+            orig = memory_state.get(addr)
+            memory_state[addr] = data
+            return orig
+
+        mem.patch_bytes = MagicMock(side_effect=fake_patch)
+
+        fake_aob_lib = MagicMock()
+        fake_aob_lib.get_signature.return_value = {"id": "sig_ammo", "pattern": "89 41 ?? 29 79 18"}
+        fake_aob_lib.scan_signature.return_value = 0x140001000
+
+        engine = PatchEngine(mem, log, fake_aob_lib)
+
+        # 1. Mismatched expected_bytes MUST abort without calling patch_bytes
+        ok, msg = engine.apply_patch("p_bad", {
+            "description": "No Ammo Dec",
+            "aob_id": "sig_ammo",
+            "patch_offset": 2,
+            "expected_bytes": "AA BB CC",
+            "patch_bytes": "90 90 90",
+        })
+        self.assertFalse(ok)
+        self.assertIn("diferem", msg)
+        mem.patch_bytes.assert_not_called()
+        self.assertEqual(memory_state[0x140001002], b"\x29\x79\x18")
+        self.assertTrue(any(e["level"] == "WARN" for e in log.entries()))
+
+        # 2. Matching expected_bytes applies patch and saves original bytes
+        ok, _ = engine.apply_patch("p_ammo", {
+            "description": "No Ammo Dec",
+            "aob_id": "sig_ammo",
+            "patch_offset": 2,
+            "expected_bytes": "29 79 18",
+            "patch_bytes": "90 90 90",
+        })
+        self.assertTrue(ok)
+        self.assertEqual(memory_state[0x140001002], b"\x90\x90\x90")
+        self.assertTrue(any(e["level"] == "OK" for e in log.entries()))
+
+        # 3. Revert restores exact original bytes
+        ok, _ = engine.revert_patch("p_ammo")
+        self.assertTrue(ok)
+        self.assertEqual(memory_state[0x140001002], b"\x29\x79\x18")
+
+        # 4. Raw AoB fallback + revert_all
+        with patch("core.pattern_scanner.PatternScanner.scan_module_aob", return_value=0x140001000):
+            ok, _ = engine.apply_patch("p_raw", {
+                "description": "Raw AoB Patch",
+                "aob_pattern": "89 41 ?? 29 79 18",
+                "patch_offset": 2,
+                "patch_bytes": "90 90 90",
+            })
+            self.assertTrue(ok)
+            self.assertEqual(memory_state[0x140001002], b"\x90\x90\x90")
+            reverted = engine.revert_all()
+            self.assertEqual(reverted, 1)
+            self.assertEqual(memory_state[0x140001002], b"\x29\x79\x18")
+
+    def test_15_launcher_aob_patch_toggle_and_event_log_modal(self):
+        """Verify CheatCraftApp wires PatchEngine/EventLog, resets failed patch switch, and reverts on destroy."""
+        from launcher import CheatCraftApp
+
+        with patch("threading.Thread"):
+            app = CheatCraftApp()
+            app.withdraw()
+            app.update()
+
+            self.assertIsNotNone(app.event_log)
+            self.assertIsNotNone(app.patch_engine)
+            self.assertGreaterEqual(len(app.event_log.entries()), 1)
+
+            # Inject a patch cheat into the selected game and render it
+            patch_cheat = {
+                "id": "test_aob_patch",
+                "description": "Test Reversible Patch",
+                "type": "AoB Patch",
+                "aob_pattern": "48 8B ?? 90",
+                "patch_bytes": "90 90",
+                "hotkey": "None",
+            }
+            app.selected_game["cheats"].append(patch_cheat)
+            app._render_cheats_list()
+            app.update()
+
+            # Process is disconnected, so patch toggle MUST fail and reset switch to 0
+            app.mem.is_connected = False
+            app._toggle_live_cheat("test_aob_patch", patch_cheat, force_val=True)
+            self.assertFalse(app.active_cheats.get("test_aob_patch", False))
+            self.assertEqual(app.cheat_switches["test_aob_patch"].get(), 0)
+
+            # Open and close Event Log modal cleanly
+            modal = app._open_event_log_modal()
+            app.update()
+            self.assertIsNotNone(modal)
+            modal.destroy()
+
+            # Ensure destroy() calls revert_all() BEFORE mem.disconnect()
+            call_order = []
+            app.patch_engine.revert_all = MagicMock(side_effect=lambda: call_order.append("revert_all"))
+            app.mem.disconnect = MagicMock(side_effect=lambda: call_order.append("disconnect"))
+
+            app.update_idletasks()
+            app.destroy()
+            self.assertEqual(call_order, ["revert_all", "disconnect"])
+
 if __name__ == "__main__":
     unittest.main()

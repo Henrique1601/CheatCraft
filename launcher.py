@@ -19,6 +19,7 @@ from core.ai_assistant import AIAssistantEngine
 from core.save_vault import SaveGameVault
 from core.pattern_scanner import PatternScanner
 from core.aob_library import AOBLibrary
+from core.patch_engine import EventLog, PatchEngine
 from core.pointer_scanner import PointerScanner
 from memory_engine import MemoryEngine
 
@@ -63,9 +64,12 @@ class CheatCraftApp(ctk.CTk):
         self.mem = MemoryEngine(process_name=self.selected_game["process_name"] if self.selected_game else "")
         self.scanner = MemoryScanner()
         self.aob_lib = AOBLibrary()
+        self.event_log = EventLog()
+        self.patch_engine = PatchEngine(self.mem, self.event_log, self.aob_lib)
         self.hud = InGameHUDOverlay()
         self.speedhack = SpeedhackController(self.mem)
         self.auto_detect_enabled = True
+        self.event_log.log("INFO", f"CheatCraft inicializado ({len(self.presets)} jogos no catálogo)")
 
         self._build_layout()
         self._setup_game_hotkeys()
@@ -328,7 +332,17 @@ class CheatCraftApp(ctk.CTk):
             font=ctk.CTkFont(size=12),
             command=self._open_add_cheat_modal
         )
-        add_custom_btn.pack(side="left")
+        add_custom_btn.pack(side="left", padx=(0, 6))
+
+        event_log_btn = ctk.CTkButton(
+            actions_bar,
+            text="📋 Event Log",
+            fg_color="#24293d",
+            hover_color="#323a56",
+            font=ctk.CTkFont(size=12),
+            command=self._open_event_log_modal
+        )
+        event_log_btn.pack(side="left")
 
         # Lista de Cheats do Jogo
         self.cheats_container = ctk.CTkScrollableFrame(
@@ -404,6 +418,7 @@ class CheatCraftApp(ctk.CTk):
         self.mem.process_name = game_dict.get("process_name", "")
         self.game_header_title.configure(text=game_dict["game_name"])
         self.status_badge.configure(text=f"● Verificando ({self.mem.process_name})...", text_color="#ffcc00")
+        self.event_log.log("INFO", f"Jogo selecionado: {game_dict['game_name']} ({self.mem.process_name})")
         self._setup_game_hotkeys()
         self._render_game_list()
         self._render_cheats_list()
@@ -517,13 +532,41 @@ class CheatCraftApp(ctk.CTk):
             curr = self.active_cheats.get(cheat_id, False)
             new_val = not curr
 
-        self.active_cheats[cheat_id] = new_val
-        if new_val:
-            # Associa com processo do jogo selecionado para isolamento de memória
-            cheat["_process_name"] = self.selected_game.get("process_name", "") if self.selected_game else ""
-            self.active_cheat_objects[cheat_id] = cheat
+        cheat_type = str(cheat.get("type", "")).lower()
+        is_patch = cheat_type in ("aob patch", "byte patch")
+
+        if is_patch:
+            if new_val:
+                cheat["_process_name"] = self.selected_game.get("process_name", "") if self.selected_game else ""
+                ok, _ = self.patch_engine.apply_patch(cheat_id, cheat)
+                if not ok:
+                    self.active_cheats[cheat_id] = False
+                    self.active_cheat_objects.pop(cheat_id, None)
+                    sw = self.cheat_switches.get(cheat_id)
+                    if sw:
+                        try:
+                            sw.deselect()
+                        except Exception:
+                            pass
+                    return
+                self.active_cheats[cheat_id] = True
+                self.active_cheat_objects[cheat_id] = cheat
+            else:
+                self.patch_engine.revert_patch(cheat_id)
+                self.active_cheats[cheat_id] = False
+                self.active_cheat_objects.pop(cheat_id, None)
         else:
-            self.active_cheat_objects.pop(cheat_id, None)
+            self.active_cheats[cheat_id] = new_val
+            if new_val:
+                # Associa com processo do jogo selecionado para isolamento de memória
+                cheat["_process_name"] = self.selected_game.get("process_name", "") if self.selected_game else ""
+                self.active_cheat_objects[cheat_id] = cheat
+            else:
+                self.active_cheat_objects.pop(cheat_id, None)
+            self.event_log.log(
+                "INFO",
+                f"Cheat '{cheat.get('description', cheat_id)}' {'ATIVADO' if new_val else 'DESATIVADO'}",
+            )
 
         # Sincroniza visual do switch se necessário
         sw = self.cheat_switches.get(cheat_id)
@@ -565,6 +608,10 @@ class CheatCraftApp(ctk.CTk):
                             if cheat_proc and connected_proc and cheat_proc != connected_proc:
                                 continue
 
+                            cheat_type = str(cheat.get("type", "4 Bytes")).lower()
+                            if cheat_type in ("aob patch", "byte patch"):
+                                continue
+
                             offsets = cheat.get("offsets", [])
                             resolved_aob = cheat.get("_resolved_aob_addr")
                             if resolved_aob and not offsets:
@@ -578,7 +625,6 @@ class CheatCraftApp(ctk.CTk):
                             if not resolved_addr or resolved_addr <= 0:
                                 continue
 
-                            cheat_type = str(cheat.get("type", "4 Bytes")).lower()
                             raw_val = cheat.get("default_value", cheat.get("value"))
 
                             if "float" in cheat_type:
@@ -1155,18 +1201,25 @@ class CheatCraftApp(ctk.CTk):
         def _worker():
             for cheat in game_dict.get("cheats", []):
                 aob_id = cheat.get("aob_id")
-                aob_pat = cheat.get("aob_pattern")
+                aob_pat = cheat.get("aob") or cheat.get("aob_pattern")
+                desc = cheat.get("description", cheat.get("id", "cheat"))
                 try:
                     if aob_id and self.aob_lib.get_signature(aob_id):
                         resolved = self.aob_lib.scan_signature(self.mem, aob_id, resolve_rip=True)
                         if resolved:
                             cheat["_resolved_aob_addr"] = resolved
+                            self.event_log.log("OK", f"AoB '{aob_id}' ({desc}) encontrado em 0x{resolved:X}")
+                        else:
+                            self.event_log.log("WARN", f"AoB '{aob_id}' ({desc}) não encontrado")
                     elif aob_pat:
                         resolved = self.aob_lib.scan_aob(self.mem, aob_pat)
                         if resolved:
                             cheat["_resolved_aob_addr"] = resolved
-                except Exception:
-                    pass
+                            self.event_log.log("OK", f"AoB pattern ({desc}) encontrado em 0x{resolved:X}")
+                        else:
+                            self.event_log.log("WARN", f"AoB pattern ({desc}) não encontrado")
+                except Exception as ex:
+                    self.event_log.log("ERROR", f"Erro ao resolver AoB ({desc}): {ex}")
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -1199,10 +1252,60 @@ class CheatCraftApp(ctk.CTk):
             except Exception as e:
                 messagebox.showerror("Erro ao Gerar Tabela", f"Falha: {e}")
 
+    def _open_event_log_modal(self):
+        """Exibe o Event Log diagnóstico com atualização, limpeza e exportação."""
+        modal = ctk.CTkToplevel(self)
+        modal.title("📋 CheatCraft Event Log")
+        modal.geometry("680x440")
+        modal.minsize(520, 320)
+
+        header = ctk.CTkLabel(
+            modal,
+            text="Log de Diagnóstico (Attach, AoB Scans & Patches Reversíveis)",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="#00d2ff",
+        )
+        header.pack(anchor="w", padx=16, pady=(14, 6))
+
+        log_box = ctk.CTkTextbox(modal, font=ctk.CTkFont(family="Consolas", size=11))
+        log_box.pack(fill="both", expand=True, padx=16, pady=6)
+
+        def refresh_log():
+            log_box.configure(state="normal")
+            log_box.delete("1.0", "end")
+            log_box.insert("end", self.event_log.format_all())
+            log_box.configure(state="disabled")
+
+        def clear_log():
+            self.event_log.clear()
+            refresh_log()
+
+        def export_log():
+            path = filedialog.asksaveasfilename(
+                defaultextension=".log",
+                initialfile="cheatcraft_events.log",
+                filetypes=[("Log File", "*.log"), ("Text File", "*.txt"), ("Todos", "*.*")],
+            )
+            if path:
+                if self.event_log.export_to_file(path):
+                    messagebox.showinfo("Event Log", f"Log exportado com sucesso:\n{path}")
+                else:
+                    messagebox.showerror("Event Log", "Falha ao exportar arquivo de log.")
+
+        btn_bar = ctk.CTkFrame(modal, fg_color="transparent")
+        btn_bar.pack(fill="x", padx=16, pady=(4, 14))
+
+        ctk.CTkButton(btn_bar, text="🔄 Atualizar", width=110, command=refresh_log).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btn_bar, text="🧹 Limpar", width=100, fg_color="#4a2c33", hover_color="#663842", command=clear_log).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btn_bar, text="💾 Exportar .log", width=120, fg_color="#006699", hover_color="#0088cc", command=export_log).pack(side="right")
+
+        refresh_log()
+        return modal
+
     def _open_add_cheat_modal(self):
         modal = ctk.CTkToplevel(self)
         modal.title("Adicionar Novo Cheat / Modificador")
-        modal.geometry("460x420")
+        modal.geometry("460x540")
         modal.resizable(False, False)
 
         ctk.CTkLabel(modal, text="Nome / Descrição:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(15, 2))
@@ -1210,7 +1313,7 @@ class CheatCraftApp(ctk.CTk):
         desc_entry.pack(fill="x", padx=20)
 
         ctk.CTkLabel(modal, text="Tipo de Dado:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
-        type_combo = ctk.CTkComboBox(modal, values=["4 Bytes", "Float", "Double", "Binary", "Auto Assembler Script"])
+        type_combo = ctk.CTkComboBox(modal, values=["4 Bytes", "Float", "Double", "Binary", "AoB Patch", "Auto Assembler Script"])
         type_combo.pack(fill="x", padx=20)
 
         ctk.CTkLabel(modal, text="Endereço / Módulo Base:", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
@@ -1220,6 +1323,14 @@ class CheatCraftApp(ctk.CTk):
         ctk.CTkLabel(modal, text="Offsets (separados por vírgula):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
         offsets_entry = ctk.CTkEntry(modal, placeholder_text="Ex: 0x48, 0x10, 0x0")
         offsets_entry.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(modal, text="Assinatura AoB (opcional):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        aob_entry = ctk.CTkEntry(modal, placeholder_text="Ex: 48 89 5C 24 ?? 57")
+        aob_entry.pack(fill="x", padx=20)
+
+        ctk.CTkLabel(modal, text="Bytes do Patch em Hex (para AoB Patch):", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(10, 2))
+        patch_entry = ctk.CTkEntry(modal, placeholder_text="Ex: 90 90 90 90 90")
+        patch_entry.pack(fill="x", padx=20)
 
         def save_cheat():
             desc = desc_entry.get().strip()
@@ -1245,13 +1356,20 @@ class CheatCraftApp(ctk.CTk):
                 "hotkey": "None"
             }
 
+            aob_val = aob_entry.get().strip()
+            if aob_val:
+                new_c["aob_pattern"] = aob_val
+            patch_val = patch_entry.get().strip()
+            if patch_val:
+                new_c["patch_bytes"] = patch_val
+
             self.selected_game["cheats"].append(new_c)
             self._save_presets()
             self._render_cheats_list()
             modal.destroy()
 
         save_btn = ctk.CTkButton(modal, text="💾 Salvar Cheat", fg_color="#00a86b", hover_color="#008f5a", command=save_cheat)
-        save_btn.pack(pady=20, padx=20, fill="x")
+        save_btn.pack(pady=18, padx=20, fill="x")
 
     def _manual_steam_scan(self):
         threading.Thread(target=self._run_steam_scan, daemon=True).start()
@@ -1309,6 +1427,11 @@ class CheatCraftApp(ctk.CTk):
                         if not self.was_connected:
                             SoundFeedback.play_connected()
                             self.was_connected = True
+                            pid = self.mem.pm.process_id if self.mem.pm else "?"
+                            self.event_log.log(
+                                "OK",
+                                f"Conectado a {proc_name} (PID: {pid}, Base: 0x{self.mem.base_address:X})",
+                            )
                             self._resolve_game_aobs_async(self.selected_game)
                         self.after(0, lambda p=proc_name: self.status_badge.configure(
                             text=f"● Conectado ({p})", text_color="#00ff66"
@@ -1317,6 +1440,8 @@ class CheatCraftApp(ctk.CTk):
                         if self.was_connected:
                             SoundFeedback.play_disconnected()
                             self.was_connected = False
+                            self.patch_engine.active_patches.clear()
+                            self.event_log.log("WARN", f"Processo desconectado: {proc_name}")
 
                         # Auto-detecta se outro jogo do catálogo foi aberto
                         if self.auto_detect_enabled:
@@ -1352,6 +1477,12 @@ class CheatCraftApp(ctk.CTk):
         if hasattr(self, "hud") and self.hud:
             try:
                 self.hud.destroy()
+            except Exception:
+                pass
+
+        if hasattr(self, "patch_engine") and self.patch_engine:
+            try:
+                self.patch_engine.revert_all()
             except Exception:
                 pass
 

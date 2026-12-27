@@ -52,8 +52,11 @@ Ele reúne o maior catálogo nativo de presets para **25+ dos jogos mais jogados
 * 🪟 **In-Game HUD com Contador de FPS e Mira Gamer**: Overlay semi-transparente sobre o jogo com tecla **`[Insert]`**, medidor de FPS em tempo real e mira virtual customizável.
 * ⏱️ **Speedhack Universal de Tempo**: Acelere ou desacelere qualquer jogo de **0.25x** até **5.0x / 10.0x**.
 * 🤖 **AI Cheat Assistant**: Diagnóstico arquitetural de engines (*Unity, Unreal, RE Engine, FromSoftware, Creation*) com recomendações de offsets.
-* 🔍 **Scanner de Memória Integrado**: First Scan e Next Scan embutidos para encontrar ponteiros dinâmicos.
-* 📦 **Build Nativo Standalone (.exe)**: Executável portátil compilado em [`dist/CheatCraft_Studio/CheatCraft_Studio.exe`](file:///c:/Users/Public/Downloads/scripts%20para%20jogos/dist/CheatCraft_Studio/CheatCraft_Studio.exe).
+* 🔍 **Scanner de Memória & PointerScanner**: First Scan / Next Scan embutidos para encontrar valores e cadeias de ponteiros dinâmicos.
+* 🎯 **Biblioteca AOB com Wildcards Reais (`AOBLibrary` + `PatternScanner`)**: Varredura resiliente a patches via regex (`?`/`??`) em módulo ou processo inteiro (`VirtualQueryEx`), com cache de offsets relativo ao módulo.
+* 🩹 **Patch Engine Reversível (`PatchEngine`)**: Suporte a cheats `AoB Patch` / `Byte Patch` com checagem opcional de `expected_bytes`, ajuste temporário de proteção (`VirtualProtectEx`) e restauração automática dos bytes originais ao desativar ou fechar o app.
+* 📋 **Event Log Diagnóstico**: Histórico de conexão ao processo, resolução de assinaturas AoB e patches aplicados/abortados, com exportação para `.log`.
+* 📦 **Build Nativo Standalone (.exe)**: Executável portátil compilado em `dist/CheatCraft_Studio/CheatCraft_Studio.exe`.
 
 ---
 

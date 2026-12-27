@@ -324,6 +324,15 @@ class MemoryEngine:
         except Exception:
             return False
 
+    def read_bytes(self, address: int, length: int) -> Optional[bytes]:
+        """Read raw bytes from target process memory."""
+        if not self.is_connected or not self.pm or length <= 0:
+            return None
+        try:
+            return self.pm.read_bytes(address, int(length))
+        except Exception:
+            return None
+
     def write_bytes(self, address: int, data: bytes) -> bool:
         """Write raw bytes (useful for NOPing instructions like 0x90)."""
         if not self.is_connected or not self.pm:
@@ -334,12 +343,67 @@ class MemoryEngine:
         except Exception:
             return False
 
-    def aob_scan(self, pattern: bytes) -> Optional[int]:
-        """Array of Bytes (AOB) signature scanning."""
+    def patch_bytes(self, address: int, new_bytes: bytes) -> Optional[bytes]:
+        """
+        Safely patch bytes at address (temporarily enabling PAGE_EXECUTE_READWRITE
+        via VirtualProtectEx when available) and return original bytes for rollback.
+        """
+        if not self.is_connected or not self.pm or not new_bytes:
+            return None
+
+        length = len(new_bytes)
+        original = self.read_bytes(address, length)
+        if original is None:
+            return None
+
+        PAGE_EXECUTE_READWRITE = 0x40
+        old_protect = ctypes.c_ulong(0)
+        protect_changed = False
+        handle = getattr(self.pm, "process_handle", None)
+
+        try:
+            if isinstance(handle, int) and handle > 0:
+                try:
+                    protect_changed = bool(
+                        ctypes.windll.kernel32.VirtualProtectEx(
+                            ctypes.c_void_p(handle),
+                            ctypes.c_void_p(address),
+                            ctypes.c_size_t(length),
+                            PAGE_EXECUTE_READWRITE,
+                            ctypes.byref(old_protect),
+                        )
+                    )
+                except Exception:
+                    protect_changed = False
+
+            self.pm.write_bytes(address, new_bytes, length)
+            return original
+        except Exception:
+            return None
+        finally:
+            if protect_changed and isinstance(handle, int) and handle > 0:
+                try:
+                    tmp = ctypes.c_ulong(0)
+                    ctypes.windll.kernel32.VirtualProtectEx(
+                        ctypes.c_void_p(handle),
+                        ctypes.c_void_p(address),
+                        ctypes.c_size_t(length),
+                        old_protect.value,
+                        ctypes.byref(tmp),
+                    )
+                except Exception:
+                    pass
+
+    def aob_scan(self, pattern: Union[str, bytes], module_name: Optional[str] = None) -> Optional[int]:
+        """Array of Bytes (AOB) signature scanning (supports wildcard string or regex bytes)."""
         if not self.is_connected or not self.pm:
             return None
+        target_mod = module_name or self.process_name
+        if isinstance(pattern, str):
+            from core.pattern_scanner import PatternScanner
+            return PatternScanner.scan_module_aob(self.pm, target_mod, pattern)
         try:
-            module = pymem.process.module_from_name(self.pm.process_handle, self.process_name)
+            module = pymem.process.module_from_name(self.pm.process_handle, target_mod)
             return pymem.pattern.pattern_scan_module(self.pm.process_handle, module, pattern)
         except Exception:
             return None

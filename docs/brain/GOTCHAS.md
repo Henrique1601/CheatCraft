@@ -13,3 +13,5 @@
    - Patch cheats are applied once when toggled on and reverted cleanly when toggled off (or on app teardown).
 6. **`VirtualProtectEx` in mocked unit tests.**
    - Guard `VirtualProtectEx` calls cleanly when `pm.process_handle` is a mock or fake handle so unit tests never crash on Win32 ctypes calls.
+7. **Batch launchers (`.bat`) `&` escaping & working directory.**
+   - Always escape `&` as `^&` in `title`/`echo` lines (otherwise `cmd.exe` executes the right-hand text as a command), start with `setlocal` + `cd /d "%~dp0"`, and prefer `.venv\Scripts\python.exe` over bare `python`.

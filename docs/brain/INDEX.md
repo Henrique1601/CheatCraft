@@ -15,6 +15,7 @@
 - `core/pattern_scanner.py` — Wildcard AoB parsing, regex conversion (`aob_to_regex`), module & `VirtualQueryEx` process scanning
 - `core/aob_library.py` — Structured AoB signature catalog (`templates/aob_signatures.json`), offset cache, Auto-Assembler script generator
 - `core/patch_engine.py` — `EventLog` ring buffer + `PatchEngine` (reversible byte patches with `expected_bytes` safety checks)
+- `core/trainer_builder.py` — Standalone per-game trainer generator (manifest, embedded AoBs, portable runtime, `run_trainer.py`, `.bat`, `.spec`)
 - `core/pointer_scanner.py` — Pointer chain scanner helper
 - `core/memory_scanner.py` — Live First Scan / Next Scan memory value scanner
 - `core/ct_importer.py` / `core/ct_generator.py` — Cheat Engine `.CT` XML importer/exporter

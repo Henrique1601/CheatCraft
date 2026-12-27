@@ -538,5 +538,224 @@ class TestCheatCraftStudio(unittest.TestCase):
             app.destroy()
             self.assertEqual(call_order, ["revert_all", "disconnect"])
 
+    def test_16_bugfixes_double_scan_emulator_ai_hud_and_main_trainer(self):
+        """Verify audited bugfixes across MemoryScanner, EmulatorManager, AIAssistantEngine, HUD, and main_trainer."""
+        import struct
+        import tkinter as tk
+        from core.memory_scanner import MemoryScanner
+        from core.emulator_manager import EmulatorManager
+        from core.ai_assistant import AIAssistantEngine
+
+        # 1. MemoryScanner supports Double in first_scan and next_scan
+        scanner = MemoryScanner()
+        fake_pm = MagicMock()
+        fake_pm.process_handle = 1234
+        target_bytes = struct.pack("<d", 12345.5)
+        fake_pm.read_bytes.return_value = b"\x00\x00" + target_bytes + b"\x00"
+        fake_pm.read_double.return_value = 12345.5
+
+        query_calls = {"n": 0}
+        def fake_vq(handle, addr, mbi_ref, size):
+            if query_calls["n"] > 0:
+                return 0
+            query_calls["n"] += 1
+            mbi = mbi_ref._obj
+            mbi.BaseAddress = 0x10000
+            mbi.RegionSize = len(fake_pm.read_bytes.return_value)
+            mbi.State = 0x1000
+            mbi.Protect = 0x04
+            return 1
+
+        scanner.set_process(fake_pm)
+        with patch("pymem.ressources.kernel32.VirtualQueryEx", side_effect=fake_vq):
+            hits = scanner.first_scan("12345.5", val_type="Double")
+        self.assertEqual(hits, [0x10002])
+        self.assertEqual(scanner.next_scan("12345.5", val_type="Double"), [0x10002])
+
+        # 2. EmulatorManager is case-insensitive
+        self.assertTrue(EmulatorManager.is_emulator("dolphin.exe"))
+        self.assertIsNotNone(EmulatorManager.get_profile("CEMU.EXE"))
+        self.assertFalse(EmulatorManager.is_emulator("GTA5.exe"))
+
+        # 3. AIAssistantEngine matches engine aliases instead of falling back to Nativo / Custom
+        ue_report = AIAssistantEngine.analyze_game("Hogwarts", "Unreal Engine 5", "HogwartsLegacy.exe")
+        self.assertIn("UWorld", ue_report["analysis"])
+        rage_report = AIAssistantEngine.analyze_game("GTA V", "RAGE Engine", "GTA5.exe")
+        self.assertIn("CPedFactory", rage_report["analysis"])
+        re_report = AIAssistantEngine.analyze_game("RE4", "RE Engine", "re4.exe")
+        self.assertIn("Capcom", re_report["analysis"])
+        fs_report = AIAssistantEngine.analyze_game("Elden Ring", "FromSoftware", "eldenring.exe")
+        self.assertIn("WorldChrMan", fs_report["analysis"])
+
+        # 4. InGameHUDOverlay supports master=Toplevel and register_hotkey=False
+        root = tk.Tk()
+        root.withdraw()
+        with patch("keyboard.add_hotkey") as mock_hk:
+            hud = InGameHUDOverlay(register_hotkey=False)
+            hud.create_window(master=root)
+            self.assertIsInstance(hud.root, tk.Toplevel)
+            self.assertTrue(hud.visible)
+            mock_hk.assert_not_called()
+            hud.destroy()
+        root.destroy()
+
+        # 5. main_trainer.py geometry string has no spaces
+        main_trainer_path = os.path.join(os.path.dirname(__file__), "main_trainer.py")
+        with open(main_trainer_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('self.geometry("640x720")', src)
+
+    def test_17_save_vault_safe_restore(self):
+        """Verify SaveGameVault rolls back original save directory if restore copy fails."""
+        from core.save_vault import SaveGameVault
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            save_dir = os.path.join(tmpdir, "game_save")
+            os.makedirs(save_dir)
+            save_file = os.path.join(save_dir, "slot1.sav")
+            with open(save_file, "w", encoding="utf-8") as f:
+                f.write("ORIGINAL_SAVE")
+
+            orig_root = SaveGameVault.DEFAULT_BACKUP_ROOT
+            SaveGameVault.DEFAULT_BACKUP_ROOT = os.path.join(tmpdir, "backups")
+            try:
+                b_res = SaveGameVault.create_backup("test_game", custom_save_dir=save_dir)
+                self.assertTrue(b_res["success"])
+
+                # Simulate copytree failure during restore
+                with patch("shutil.copytree", side_effect=OSError("Disk full")):
+                    r_res = SaveGameVault.restore_backup("test_game", b_res["path"], custom_save_dir=save_dir)
+                self.assertFalse(r_res["success"])
+
+                # Original save MUST still be intact!
+                self.assertTrue(os.path.exists(save_file))
+                with open(save_file, "r", encoding="utf-8") as f:
+                    self.assertEqual(f.read(), "ORIGINAL_SAVE")
+            finally:
+                SaveGameVault.DEFAULT_BACKUP_ROOT = orig_root
+
+    def test_18_trainer_builder_generates_and_runs_game_trainer(self):
+        """Verify TrainerBuilder creates a complete standalone game trainer that instantiates cleanly."""
+        import importlib.util
+        import json
+        from core.trainer_builder import TrainerBuilder
+
+        game = {
+            "id": "demo_quest",
+            "game_name": "Demo Quest & Blade",
+            "engine_type": "FromSoftware",
+            "process_name": "demo_quest.exe",
+            "cheats": [
+                {
+                    "id": "dq_hp",
+                    "description": "Vida Infinita",
+                    "type": "Float",
+                    "default_value": 100.0,
+                    "address": '"demo_quest.exe"+001000',
+                    "offsets": [0x10],
+                    "hotkey": "NUMPAD 1",
+                },
+                {
+                    "id": "dq_patch",
+                    "description": "Sem Dano (Patch)",
+                    "type": "AoB Patch",
+                    "aob_pattern": "48 8B ?? 90",
+                    "patch_bytes": "90 90",
+                    "hotkey": "NUMPAD 2",
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = TrainerBuilder.build_trainer(game, tmpdir, options={"version": "1.2.0", "author": "Tester"})
+            self.assertTrue(res["success"])
+            out_dir = res["output_dir"]
+
+            for rel in (
+                "trainer_manifest.json",
+                "run_trainer.py",
+                "iniciar_trainer.bat",
+                "build_exe.bat",
+                "trainer.spec",
+                "memory_engine.py",
+                os.path.join("core", "patch_engine.py"),
+                os.path.join("core", "pattern_scanner.py"),
+                os.path.join("core", "aob_library.py"),
+            ):
+                self.assertTrue(os.path.exists(os.path.join(out_dir, rel)), f"Missing {rel}")
+
+            with open(os.path.join(out_dir, "iniciar_trainer.bat"), "r", encoding="utf-8") as f:
+                bat_txt = f.read()
+            self.assertIn("^&", bat_txt)
+
+            with open(res["manifest_path"], "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+            self.assertEqual(manifest["process_name"], "demo_quest.exe")
+            self.assertEqual(len(manifest["cheats"]), 2)
+            self.assertEqual(manifest["accent_color"], "#F59E0B")
+
+            # Load and instantiate the generated GameTrainerApp cleanly
+            spec = importlib.util.spec_from_file_location("gen_run_trainer", res["runner_path"])
+            mod = importlib.util.module_from_spec(spec)
+            sys.path.insert(0, out_dir)
+            try:
+                spec.loader.exec_module(mod)
+                with patch("threading.Thread"):
+                    t_app = mod.GameTrainerApp(manifest=manifest)
+                    t_app.withdraw()
+                    t_app.update()
+                    self.assertEqual(t_app.process_name, "demo_quest.exe")
+                    self.assertEqual(len(t_app.cheats), 2)
+                    t_app.toggle_cheat("dq_hp", manifest["cheats"][0], force_val=True)
+                    self.assertTrue(t_app.active_cheats["dq_hp"])
+                    t_app.update_idletasks()
+                    t_app.destroy()
+                    self.assertTrue(t_app._closing)
+            finally:
+                sys.path.remove(out_dir)
+
+    def test_19_launcher_v55_redesign_filters_edit_and_builder_modal(self):
+        """Verify v5.5 studio UI category filters, Edit modal, Builder modal, and _closing teardown."""
+        from launcher import CheatCraftApp
+
+        with patch("threading.Thread"):
+            app = CheatCraftApp()
+            app.withdraw()
+            app.update()
+
+            self.assertTrue(hasattr(app, "footer_log_lbl"))
+            self.assertTrue(hasattr(app, "build_trainer_btn"))
+            self.assertFalse(app._closing)
+
+            # Test category filters
+            app._set_category_filter("Emuladores")
+            self.assertEqual(app.category_filter, "Emuladores")
+            app._set_category_filter("Com AoB")
+            self.assertEqual(app.category_filter, "Com AoB")
+            app._set_category_filter("Todos")
+            self.assertEqual(app.category_filter, "Todos")
+
+            # Test AI Assistant modal does not dump raw list repr
+            ai_modal = app._open_ai_assistant_modal()
+            app.update()
+            self.assertIsNotNone(ai_modal)
+            ai_modal.destroy()
+
+            # Test Edit Cheat modal opens/closes cleanly
+            edit_modal = app._open_edit_cheat_modal(app.selected_game["cheats"][0])
+            app.update()
+            self.assertIsNotNone(edit_modal)
+            edit_modal.destroy()
+
+            # Test Trainer Builder modal opens/closes cleanly
+            b_modal = app._open_trainer_builder_modal()
+            app.update()
+            self.assertIsNotNone(b_modal)
+            b_modal.destroy()
+
+            app.update_idletasks()
+            app.destroy()
+            self.assertTrue(app._closing)
+
 if __name__ == "__main__":
     unittest.main()

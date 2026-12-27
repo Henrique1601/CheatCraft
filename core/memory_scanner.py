@@ -7,6 +7,7 @@ import pymem.ressources.kernel32
 # Constantes do Windows API
 PAGE_READWRITE = 0x04
 PAGE_EXECUTE_READWRITE = 0x40
+PAGE_GUARD = 0x100
 MEM_COMMIT = 0x1000
 
 class MemoryScanner:
@@ -37,6 +38,8 @@ class MemoryScanner:
                 target_bytes = struct.pack("<i", int(value))
             elif val_type == "Float":
                 target_bytes = struct.pack("<f", float(value))
+            elif val_type == "Double":
+                target_bytes = struct.pack("<d", float(value))
             else:
                 target_bytes = struct.pack("<i", int(value))
 
@@ -56,23 +59,37 @@ class MemoryScanner:
                 if not success:
                     break
 
-                # Filtra apenas memória alocada e com permissão de escrita
-                if mbi.State == MEM_COMMIT and (mbi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)):
+                region_size = int(mbi.RegionSize)
+                if region_size <= 0:
+                    break
+
+                base_addr = int(mbi.BaseAddress) if mbi.BaseAddress else 0
+                protect = int(mbi.Protect)
+
+                # Filtra apenas memória alocada e com permissão de escrita (sem PAGE_GUARD)
+                if (
+                    int(mbi.State) == MEM_COMMIT
+                    and not (protect & PAGE_GUARD)
+                    and (protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))
+                ):
                     try:
-                        region_bytes = self.pm.read_bytes(mbi.BaseAddress, mbi.RegionSize)
+                        region_bytes = self.pm.read_bytes(base_addr, region_size)
                         offset = 0
                         while True:
                             idx = region_bytes.find(target_bytes, offset)
                             if idx == -1:
                                 break
-                            results.append(mbi.BaseAddress + idx)
+                            results.append(base_addr + idx)
                             if len(results) >= max_results:
                                 break
                             offset = idx + 1
                     except Exception:
                         pass
 
-                current_addr = mbi.BaseAddress + mbi.RegionSize
+                next_addr = base_addr + region_size
+                if next_addr <= current_addr:
+                    break
+                current_addr = next_addr
 
         except Exception as e:
             print(f"Erro no First Scan: {e}")
@@ -96,6 +113,10 @@ class MemoryScanner:
                         filtered.append(addr)
                 elif val_type == "Float":
                     cur_val = self.pm.read_float(addr)
+                    if abs(cur_val - float(value)) < 0.01:
+                        filtered.append(addr)
+                elif val_type == "Double":
+                    cur_val = self.pm.read_double(addr)
                     if abs(cur_val - float(value)) < 0.01:
                         filtered.append(addr)
             except Exception:

@@ -17,7 +17,7 @@ class SpiderManTrainerApp(ctk.CTk):
         super().__init__()
 
         self.title("Marvel's Spider-Man Remastered // TRAINER PRO")
-        self.geometry("640 x 720")
+        self.geometry("640x720")
         self.minsize(580, 650)
         self.resizable(False, False)
 

@@ -55,7 +55,9 @@ Ele reúne o maior catálogo nativo de presets para **25+ dos jogos mais jogados
 * 🔍 **Scanner de Memória & PointerScanner**: First Scan / Next Scan embutidos para encontrar valores e cadeias de ponteiros dinâmicos.
 * 🎯 **Biblioteca AOB com Wildcards Reais (`AOBLibrary` + `PatternScanner`)**: Varredura resiliente a patches via regex (`?`/`??`) em módulo ou processo inteiro (`VirtualQueryEx`), com cache de offsets relativo ao módulo.
 * 🩹 **Patch Engine Reversível (`PatchEngine`)**: Suporte a cheats `AoB Patch` / `Byte Patch` com checagem opcional de `expected_bytes`, ajuste temporário de proteção (`VirtualProtectEx`) e restauração automática dos bytes originais ao desativar ou fechar o app.
-* 📋 **Event Log Diagnóstico**: Histórico de conexão ao processo, resolução de assinaturas AoB e patches aplicados/abortados, com exportação para `.log`.
+* 📋 **Event Log Diagnóstico**: Histórico de conexão ao processo, resolução de assinaturas AoB e patches aplicados/abortados, com exportação para `.log` e barra ao vivo no rodapé.
+* 🏭 **Fábrica de Trainers Standalone por Jogo (`TrainerBuilder`)**: Gere um trainer exclusivo e portátil para qualquer jogo do catálogo (`exports/trainers/<jogo>_trainer/`), com manifest JSON, assinaturas AoB embutidas, `run_trainer.py`, `iniciar_trainer.bat`, `trainer.spec` e `build_exe.bat`.
+* 🎨 **CheatCraft Studio v5.5 UI**: Interface dark em camadas (`Obsidian Cyan`, `Emerald Matrix`, `Crimson Forge`, `Amethyst Pro`), filtros por categoria (`Todos`, `Emuladores`, `Com AoB`), edição completa de cheats, badges de tipo/hotkey e rollback seguro de saves no Save Vault.
 * 📦 **Build Nativo Standalone (.exe)**: Executável portátil compilado em `dist/CheatCraft_Studio/CheatCraft_Studio.exe`.
 
 ---

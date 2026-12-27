@@ -119,11 +119,23 @@ class SaveGameVault:
         if not os.path.exists(backup_path):
             return {"success": False, "message": "Arquivo de backup não encontrado."}
 
+        rollback_dir = None
         try:
-            # Substitui o conteúdo da pasta de save
+            # Move a pasta atual para backup temporario antes de copiar (rollback seguro)
             if os.path.exists(save_dir):
-                shutil.rmtree(save_dir)
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                rollback_dir = f"{save_dir.rstrip(os.sep)}.cheatcraft_rollback_{timestamp}"
+                shutil.move(save_dir, rollback_dir)
             shutil.copytree(backup_path, save_dir)
+            if rollback_dir and os.path.exists(rollback_dir):
+                shutil.rmtree(rollback_dir)
             return {"success": True, "message": "SaveGame restaurado com sucesso!"}
         except Exception as e:
+            if rollback_dir and os.path.exists(rollback_dir):
+                try:
+                    if os.path.exists(save_dir):
+                        shutil.rmtree(save_dir)
+                    shutil.move(rollback_dir, save_dir)
+                except Exception:
+                    pass
             return {"success": False, "message": f"Falha ao restaurar save: {e}"}

@@ -13,8 +13,9 @@ class InGameHUDOverlay:
     - Tecla global [Insert] para alternar visibilidade com segurança de threads
     - Janela arrastável via clique e arraste do mouse
     """
-    def __init__(self, title: str = "CheatCraft HUD"):
+    def __init__(self, title: str = "CheatCraft HUD", register_hotkey: bool = True):
         self.title = title
+        self.register_hotkey = register_hotkey
         self.root = None
         self.visible = False
         self.cheat_labels = {}
@@ -38,20 +39,21 @@ class InGameHUDOverlay:
         self.current_fps = 60
         self._fps_timer_id = None
 
-    def create_window(self):
+    def create_window(self, master=None):
         if self.root:
             return
 
-        self.root = tk.Tk()
+        self.root = tk.Toplevel(master) if master is not None else tk.Tk()
         self.root.title(self.title)
         self.root.geometry("290x380+30+30")
         self.root.overrideredirect(True)
         self.root.wm_attributes("-topmost", True)
-        self.root.wm_attributes("-alpha", 0.88)
-        self.root.configure(bg="#0a0a12")
+        self.root.wm_attributes("-alpha", 0.90)
+        self.root.configure(bg="#0B0E14")
+        self.visible = True
 
         # Container Principal com Borda Neon
-        frame = tk.Frame(self.root, bg="#12121f", highlightbackground="#00d2ff", highlightthickness=1)
+        frame = tk.Frame(self.root, bg="#121826", highlightbackground="#00D4FF", highlightthickness=1)
         frame.pack(fill="both", expand=True, padx=2, pady=2)
 
         # Suporte a clique-e-arraste (Draggable HUD em todos os componentes)
@@ -71,46 +73,46 @@ class InGameHUDOverlay:
         bind_drag(frame)
 
         # Header
-        head = tk.Label(frame, text="⚡ CHEATCRAFT HUD PRO", fg="#00d2ff", bg="#12121f", font=("Segoe UI", 11, "bold"), cursor="fleur")
+        head = tk.Label(frame, text="⚡ CHEATCRAFT HUD PRO", fg="#00D4FF", bg="#121826", font=("Segoe UI", 11, "bold"), cursor="fleur")
         head.pack(pady=(8, 1))
         bind_drag(head)
 
-        sub = tk.Label(frame, text="[INSERT] Ocultar / Exibir (Arraste para mover)", fg="#7a7a99", bg="#12121f", font=("Segoe UI", 8), cursor="fleur")
+        sub = tk.Label(frame, text="[INSERT] Ocultar / Exibir (Arraste para mover)", fg="#64748B", bg="#121826", font=("Segoe UI", 8), cursor="fleur")
         sub.pack(pady=(0, 4))
         bind_drag(sub)
 
         # Status & FPS Bar
-        metrics_bar = tk.Frame(frame, bg="#12121f")
+        metrics_bar = tk.Frame(frame, bg="#121826")
         metrics_bar.pack(fill="x", padx=12, pady=(0, 6))
         bind_drag(metrics_bar)
 
-        self.status_label = tk.Label(metrics_bar, text="● Conectado", fg="#00ff66", bg="#12121f", font=("Segoe UI", 9, "bold"))
+        self.status_label = tk.Label(metrics_bar, text="● Conectado", fg="#10B981", bg="#121826", font=("Segoe UI", 9, "bold"))
         self.status_label.pack(side="left")
         bind_drag(self.status_label)
 
-        self.fps_label = tk.Label(metrics_bar, text="FPS: 60", fg="#ffcc00", bg="#12121f", font=("Consolas", 9, "bold"))
+        self.fps_label = tk.Label(metrics_bar, text="FPS: 60", fg="#F59E0B", bg="#121826", font=("Consolas", 9, "bold"))
         self.fps_label.pack(side="right")
         bind_drag(self.fps_label)
 
         # Seção Cheats
-        cheats_title = tk.Label(frame, text="MODIFICADORES ATIVOS:", fg="#9999bb", bg="#12121f", font=("Segoe UI", 8, "bold"), anchor="w")
+        cheats_title = tk.Label(frame, text="MODIFICADORES ATIVOS:", fg="#94A3B8", bg="#121826", font=("Segoe UI", 8, "bold"), anchor="w")
         cheats_title.pack(fill="x", padx=12, pady=(4, 2))
         bind_drag(cheats_title)
 
-        self.items_container = tk.Frame(frame, bg="#12121f")
+        self.items_container = tk.Frame(frame, bg="#121826")
         self.items_container.pack(fill="both", expand=True, padx=12)
         bind_drag(self.items_container)
 
         # Barra Inferior Gamer: Mira Customizada
-        footer = tk.Frame(frame, bg="#181829")
+        footer = tk.Frame(frame, bg="#0F172A")
         footer.pack(fill="x", side="bottom", padx=4, pady=4)
 
         self.cross_btn = tk.Button(
             footer,
             text="🎯 Mira Virtual: OFF",
-            fg="#ffffff",
-            bg="#2c2c44",
-            activebackground="#3d3d5c",
+            fg="#E2E8F0",
+            bg="#1E293B",
+            activebackground="#334155",
             font=("Segoe UI", 8, "bold"),
             relief="flat",
             command=self.toggle_crosshair
@@ -121,10 +123,11 @@ class InGameHUDOverlay:
         self._fps_updater()
 
         self._insert_hotkey = None
-        try:
-            self._insert_hotkey = keyboard.add_hotkey("insert", self.toggle_visibility, suppress=False)
-        except Exception:
-            pass
+        if self.register_hotkey:
+            try:
+                self._insert_hotkey = keyboard.add_hotkey("insert", self.toggle_visibility, suppress=False)
+            except Exception:
+                pass
 
     def _fps_updater(self):
         """Calcula taxa de frames/refresh rate do overlay de forma segura na thread da UI."""
@@ -266,17 +269,17 @@ class InGameHUDOverlay:
                 widget.destroy()
 
             for name, active in cheats.items():
-                row = tk.Frame(self.items_container, bg="#12121f")
+                row = tk.Frame(self.items_container, bg="#121826")
                 row.pack(fill="x", pady=2)
 
-                lbl = tk.Label(row, text=name, fg="#ffffff", bg="#12121f", font=("Segoe UI", 9), anchor="w")
+                lbl = tk.Label(row, text=name, fg="#F1F5F9", bg="#121826", font=("Segoe UI", 9), anchor="w")
                 lbl.pack(side="left")
 
                 state_lbl = tk.Label(
                     row,
                     text="ATIVO" if active else "OFF",
-                    fg="#00ff66" if active else "#666688",
-                    bg="#12121f",
+                    fg="#10B981" if active else "#64748B",
+                    bg="#121826",
                     font=("Segoe UI", 8, "bold")
                 )
                 state_lbl.pack(side="right")

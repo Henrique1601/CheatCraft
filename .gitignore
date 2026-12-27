@@ -8,6 +8,7 @@ venv/
 .venv/
 exports/*.ct
 !exports/spiderman_generated.ct
+exports/trainers/
 *.log
 .DS_Store
 Thumbs.db

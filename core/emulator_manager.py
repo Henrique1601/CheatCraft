@@ -39,11 +39,17 @@ class EmulatorManager:
 
     @classmethod
     def is_emulator(cls, process_name: str) -> bool:
-        return process_name in cls.EMULATOR_PROFILES
+        return cls.get_profile(process_name) is not None
 
     @classmethod
     def get_profile(cls, process_name: str) -> Optional[Dict[str, Any]]:
-        return cls.EMULATOR_PROFILES.get(process_name)
+        if not process_name:
+            return None
+        target = process_name.strip().lower()
+        for key, profile in cls.EMULATOR_PROFILES.items():
+            if key.lower() == target:
+                return profile
+        return None
 
     @classmethod
     def translate_console_address(cls, process_name: str, console_address: int, emulator_base_ptr: int) -> int:

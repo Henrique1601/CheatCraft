@@ -15,3 +15,9 @@
    - Guard `VirtualProtectEx` calls cleanly when `pm.process_handle` is a mock or fake handle so unit tests never crash on Win32 ctypes calls.
 7. **Batch launchers (`.bat`) `&` escaping & working directory.**
    - Always escape `&` as `^&` in `title`/`echo` lines (otherwise `cmd.exe` executes the right-hand text as a command), start with `setlocal` + `cd /d "%~dp0"`, and prefer `.venv\Scripts\python.exe` over bare `python`.
+8. **HUD overlay parenting & duplicate `[Insert]` hotkey.**
+   - Inside `CheatCraftApp`, always initialize `InGameHUDOverlay(register_hotkey=False)` and call `create_window(master=self)` so Tk opens a `Toplevel` instead of a conflicting second `tk.Tk()` root and avoids registering `[Insert]` twice.
+9. **Daemon threads & `self._closing` guard.**
+   - Set `self._closing = True` at the top of `destroy()` so background watcher/enforce/log callbacks exit cleanly without calling `self.after()` on a destroyed Tk root.
+10. **`main_trainer.py` geometry string & `MemoryScanner` Double support.**
+    - Never put spaces in Tk geometry strings (`"640x720"`, not `"640 x 720"`). `MemoryScanner` now supports `4 Bytes`, `Float`, and `Double` with `PAGE_GUARD` protection checks.
